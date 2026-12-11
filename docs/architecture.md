@@ -36,9 +36,12 @@ internal/
   `0x80..0x9F` は `SuperClass` 共通、`0xA0..0xFF` は 2 バイトの EOJ クラス単位で引くことで
   異種クラス間の EPC 衝突を防ぐ。フラットなスライス構造により将来の MRA 自動生成へ
   無痛に移行できる。
-- 3610 共存の直列化: one-shot は `0.0.0.0:3610`（`SO_REUSEADDR`）+ ノンブロッキング
+- 3610 共存の直列化: one-shot は宛先の routed source IP:3610
+  （特定できないときは `0.0.0.0:3610`、`SO_REUSEADDR`）+ ノンブロッキング
   ファイルロック（Unix: `unix.Flock`, Windows: `windows.LockFileEx`）の期限付き再試行で
-  直列化する。`RealSocket.Close()` は必ずソケットを閉じてからロックを解放する。
+  直列化する。listen は `SO_REUSEPORT` なしで 224.0.23.0:3610 に bind し、
+  one-shot の特定アドレス bind と合わせてユニキャスト応答の取りこぼしを防ぐ。
+  `RealSocket.Close()` は必ずソケットを閉じてからロックを解放する。
 - CIDR sweep の遅延ループ + プレフィックス下限ガード: 大 CIDR 指定での OOM と
   UDP フラッドを防ぐため。
 - ビルド・配布: `CGO_ENABLED=0` の純 Go 静的バイナリとし、開発機（macOS / Linux）単体で

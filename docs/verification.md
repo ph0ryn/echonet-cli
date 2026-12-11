@@ -30,6 +30,7 @@
 ## 自動化の外
 
 - 実機との疎通: 自動化対象外。実 LAN 上で `discover` / `raw` / `describe` / `get` / `set` の
-  応答を確認する。
+  応答を確認する。`listen` は既定（`-i` なし）での起動と、one-shot との同時実行も
+  実機（マルチホームな macOS）で確認する。
 - Windows の実行検証: クロスビルドは `GOOS=windows GOARCH=amd64 go build` で常時確認できるが、
   実機挙動（`0.0.0.0` bind フォールバック・`LockFileEx`）は Windows 環境で確認する。

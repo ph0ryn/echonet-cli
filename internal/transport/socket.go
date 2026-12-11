@@ -43,17 +43,25 @@ func LockPath() string {
 	return "/tmp/enl.lock"
 }
 
-// NewOneShot opens 0.0.0.0:3610 with SO_REUSEADDR (+ SO_REUSEPORT on darwin)
-// serialized across processes via an exclusive file lock.
-func NewOneShot(lockTimeout time.Duration) (*RealSocket, error) {
+// NewOneShot opens the UDP 3610 socket serialized across processes via an
+// exclusive file lock. When bindIP is non-nil the socket binds that
+// specific local IPv4 address instead of 0.0.0.0: binding the routed
+// source address for the destination keeps unicast responses in this
+// socket even while a `listen` process holds 224.0.23.0:3610, because an
+// exact address match wins over the multicast-bound socket.
+func NewOneShot(lockTimeout time.Duration, bindIP *netip.Addr) (*RealSocket, error) {
 	lockFile, err := acquireLock(LockPath(), lockTimeout)
 	if err != nil {
 		return nil, err
 	}
-	conn, err := listenUDP("0.0.0.0:3610", true)
+	bindAddr := fmt.Sprintf("0.0.0.0:%d", EchonetPort)
+	if bindIP != nil && bindIP.IsValid() {
+		bindAddr = net.JoinHostPort(bindIP.String(), fmt.Sprint(EchonetPort))
+	}
+	conn, err := listenUDP(bindAddr, true, true)
 	if err != nil {
 		_ = releaseLock(lockFile)
-		return nil, apperr.Network(fmt.Sprintf("bind 0.0.0.0:%d failed: %v", EchonetPort, err))
+		return nil, apperr.Network(fmt.Sprintf("bind %s failed: %v", bindAddr, err))
 	}
 	return &RealSocket{
 		conn:     conn,
@@ -64,7 +72,7 @@ func NewOneShot(lockTimeout time.Duration) (*RealSocket, error) {
 
 // NewEphemeral opens 0.0.0.0:0 with no file lock (used for --nowait).
 func NewEphemeral() (*RealSocket, error) {
-	conn, err := listenUDP("0.0.0.0:0", false)
+	conn, err := listenUDP("0.0.0.0:0", false, false)
 	if err != nil {
 		return nil, apperr.Network(fmt.Sprintf("bind ephemeral socket failed: %v", err))
 	}
@@ -77,9 +85,17 @@ func NewEphemeral() (*RealSocket, error) {
 // NewListener opens the multicast notification listener on port 3610.
 // On non-Windows it binds 224.0.23.0:3610; on Windows it binds 0.0.0.0:3610
 // and joins the multicast group.
+//
+// The listener socket deliberately does NOT set SO_REUSEPORT (macOS):
+// with REUSEPORT on both sockets the kernel hash-distributes unicast
+// responses between the one-shot socket and this socket, so a
+// concurrent one-shot command times out even though the device replied.
+// One-shot sockets instead bind the routed source address for their
+// destination (see NewOneShot), whose exact address match wins unicast
+// delivery, while multicast packets still reach this socket.
 func NewListener(ifaceAddr *netip.Addr) (*RealSocket, error) {
 	bindAddr := listenerBindAddr()
-	conn, err := listenUDP(bindAddr, true)
+	conn, err := listenUDP(bindAddr, true, false)
 	if err != nil {
 		return nil, apperr.Network(fmt.Sprintf("bind %s failed: %v", bindAddr, err))
 	}
@@ -93,9 +109,23 @@ func NewListener(ifaceAddr *netip.Addr) (*RealSocket, error) {
 		}
 	}
 	group := &net.UDPAddr{IP: MulticastAddr.AsSlice(), Port: int(EchonetPort)}
-	if err := pconn.JoinGroup(ifi, group); err != nil {
+	joinErr := pconn.JoinGroup(ifi, group)
+	if joinErr != nil && ifi == nil {
+		// JoinGroup(nil) fails with EADDRNOTAVAIL on multihomed hosts
+		// (e.g. macOS machines with VPN/tunnel interfaces) because the
+		// kernel cannot pick a multicast interface for a wildcard join.
+		// Retry with the interface the kernel routes multicast traffic
+		// through, derived from the source address it selects for the
+		// multicast destination.
+		if src, srcErr := RoutedSourceIPv4(MulticastAddr); srcErr == nil {
+			if routedIfi, rErr := interfaceByIP(src); rErr == nil {
+				joinErr = pconn.JoinGroup(routedIfi, group)
+			}
+		}
+	}
+	if joinErr != nil {
 		_ = conn.Close()
-		return nil, apperr.Network(fmt.Sprintf("join multicast %s failed: %v", MulticastAddr, err))
+		return nil, apperr.Network(fmt.Sprintf("join multicast %s failed: %v", MulticastAddr, joinErr))
 	}
 	return &RealSocket{
 		conn:       conn,
@@ -104,10 +134,10 @@ func NewListener(ifaceAddr *netip.Addr) (*RealSocket, error) {
 	}, nil
 }
 
-func listenUDP(addr string, reuse bool) (*net.UDPConn, error) {
+func listenUDP(addr string, reuse, reusePort bool) (*net.UDPConn, error) {
 	lc := net.ListenConfig{}
 	if reuse {
-		lc.Control = reuseSocketControl
+		lc.Control = socketControl(reusePort)
 	}
 	pc, err := lc.ListenPacket(context.Background(), "udp4", addr)
 	if err != nil {
@@ -198,6 +228,26 @@ func (s *RealSocket) Close() error {
 		s.lockFile = nil
 	}
 	return firstErr
+}
+
+// RoutedSourceIPv4 returns the local IPv4 source address the kernel
+// selects for traffic destined to dest, without sending any packet.
+func RoutedSourceIPv4(dest netip.Addr) (netip.Addr, error) {
+	raddr := net.UDPAddrFromAddrPort(netip.AddrPortFrom(dest, EchonetPort))
+	conn, err := net.DialUDP("udp4", nil, raddr)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	defer func() { _ = conn.Close() }()
+	la, ok := conn.LocalAddr().(*net.UDPAddr)
+	if !ok {
+		return netip.Addr{}, fmt.Errorf("unexpected local address type %T", conn.LocalAddr())
+	}
+	addr, ok := netip.AddrFromSlice(la.IP)
+	if !ok {
+		return netip.Addr{}, fmt.Errorf("local address %s is not an IP address", la.IP)
+	}
+	return addr.Unmap(), nil
 }
 
 func interfaceByIP(target netip.Addr) (*net.Interface, error) {

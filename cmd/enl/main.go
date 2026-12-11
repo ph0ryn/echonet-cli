@@ -98,8 +98,16 @@ func parseIPv4Arg(s string) (netip.Addr, error) {
 	return addr, nil
 }
 
-func openOneShot(opts commands.CommonOpts) (*transport.RealSocket, error) {
-	sock, err := transport.NewOneShot(opts.Timeout())
+func openOneShot(opts commands.CommonOpts, dest netip.Addr) (*transport.RealSocket, error) {
+	bindIP := opts.Interface
+	if bindIP == nil {
+		// Bind the routed source address for dest so unicast responses
+		// are delivered to this socket even while `listen` is running.
+		if src, err := transport.RoutedSourceIPv4(dest); err == nil {
+			bindIP = &src
+		}
+	}
+	sock, err := transport.NewOneShot(opts.Timeout(), bindIP)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +174,7 @@ func newDiscoverCmd(stdout io.Writer) *cobra.Command {
 					return err
 				}
 			}
-			sock, err := openOneShot(opts)
+			sock, err := openOneShot(opts, transport.MulticastAddr)
 			if err != nil {
 				return err
 			}
@@ -211,7 +219,7 @@ func newGetCmd(stdout io.Writer) *cobra.Command {
 				}
 				epcs = append(epcs, epc)
 			}
-			sock, err := openOneShot(opts)
+			sock, err := openOneShot(opts, ip)
 			if err != nil {
 				return err
 			}
@@ -262,7 +270,7 @@ func newSetCmd(stdout io.Writer) *cobra.Command {
 			if nowait {
 				sock, err = openEphemeral(opts)
 			} else {
-				sock, err = openOneShot(opts)
+				sock, err = openOneShot(opts, ip)
 			}
 			if err != nil {
 				return err
@@ -300,7 +308,7 @@ func newDescribeCmd(stdout io.Writer) *cobra.Command {
 			if err != nil {
 				return apperr.Usage(err.Error())
 			}
-			sock, err := openOneShot(opts)
+			sock, err := openOneShot(opts, ip)
 			if err != nil {
 				return err
 			}
@@ -355,7 +363,7 @@ func newRawCmd(stdout io.Writer) *cobra.Command {
 			if nowait {
 				sock, err = openEphemeral(opts)
 			} else {
-				sock, err = openOneShot(opts)
+				sock, err = openOneShot(opts, ip)
 			}
 			if err != nil {
 				return err

@@ -31,6 +31,16 @@ func TestMockTransportFIFO(t *testing.T) {
 	}
 }
 
+func TestRoutedSourceIPv4ForMulticast(t *testing.T) {
+	got, err := RoutedSourceIPv4(MulticastAddr)
+	if err != nil {
+		t.Skipf("no route to multicast address in this environment: %v", err)
+	}
+	if !got.Is4() || !got.IsValid() {
+		t.Fatalf("got %v, want a valid IPv4 source address", got)
+	}
+}
+
 func TestLockPathOverride(t *testing.T) {
 	t.Setenv("ENL_LOCK_PATH", "/tmp/enl-custom-test.lock")
 	if got := LockPath(); got != "/tmp/enl-custom-test.lock" {

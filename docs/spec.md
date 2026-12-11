@@ -78,8 +78,14 @@
   保持し、既知分だけ追加デコードする。
 - 空 EDT（SetRes の PDC=0 等）は `value` を出力しない。`"unknown"` の類は混ぜない。
 - UDP 3610 の共存: 実機は応答を送信元ポートではなく 3610 固定へ返すため、
-  - `listen` は 224.0.23.0:3610 に bind する。
-  - one-shot は 0.0.0.0:3610（`SO_REUSEADDR`）+ ファイルロックで直列化する。
+  - `listen` は 224.0.23.0:3610 に bind する。macOS では `SO_REUSEPORT` を
+    付けない（付けるとユニキャスト応答が listen 側へ振り分けられ、同時実行中の
+    one-shot が timeout するため）。
+  - one-shot は宛先への routed source IP（`-i` 指定時はその IP）:3610 に
+    `SO_REUSEADDR` で bind し、ファイルロックで直列化する。routed source を
+    特定できないときだけ 0.0.0.0:3610 にフォールバックする。特定アドレス bind に
+    より、応答宛先 IP と完全一致するソケットが選ばれ、listen 起動中でも
+    ユニキャスト応答を取りこぼさない。
     ロックが取れないときは `--timeout-ms` と同じ上限まで取得を再試行し、
     上限で断念したら exit 5 とする（並列呼び出しの尖頭を吸収するため）。
     `--nowait` はエフェメラルポートから送るためロック不要。
@@ -102,6 +108,8 @@
 ## 対応環境
 
 - Linux（x86_64 / arm64）: `CGO_ENABLED=0` 完全静的バイナリ。機能面の基準環境。
-- macOS（arm64）: `SO_REUSEPORT` を併用して複数プロセスの 3610 共存に対応。
+- macOS（arm64）: one-shot は `SO_REUSEPORT` を併用し、宛先の routed source
+  アドレスに bind する。listen は `SO_REUSEPORT` なしで 224.0.23.0:3610 に
+  bind する。これにより listen と one-shot の同時実行に対応する。
 - Windows（amd64）: 224.0.23.0:3610 への bind ができないため、`0.0.0.0` bind + join に
   フォールバックする。one-shot との同時実行は `--nowait` 併用が安全。
