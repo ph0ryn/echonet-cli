@@ -2,29 +2,67 @@ name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  nix-check:
-    name: nix flake check
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Check formatting
+        shell: bash
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "Unformatted files:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test (Unix with -race)
+        if: runner.os != 'Windows'
+        run: go test -race ./...
+
+      - name: Test (Windows)
+        if: runner.os == 'Windows'
+        run: go test ./...
+
+  build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - uses: cachix/install-nix-action@v31
-
-      - run: nix flake check
-
-  windows:
-    name: windows (test + release build)
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@1.89
+      - uses: actions/setup-go@v5
         with:
-          components: rustfmt, clippy
+          go-version-file: go.mod
 
-      - run: cargo test
-
-      - run: cargo build --release
+      - name: Build all targets (CGO_ENABLED=0)
+        run: |
+          mkdir -p dist
+          for target in \
+            "linux amd64 enl-linux-amd64" \
+            "linux arm64 enl-linux-arm64" \
+            "darwin arm64 enl-darwin-arm64" \
+            "windows amd64 enl-windows-amd64.exe"
+          do
+            set -- $target
+            CGO_ENABLED=0 GOOS="$1" GOARCH="$2" \
+              go build -trimpath -ldflags="-s -w" -o "dist/$3" ./cmd/enl
+          done
+          ls -lh dist/

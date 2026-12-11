@@ -1,0 +1,53 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build release binaries
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          mkdir -p dist
+          for target in \
+            "linux amd64 enl-linux-amd64" \
+            "linux arm64 enl-linux-arm64" \
+            "darwin arm64 enl-darwin-arm64" \
+            "windows amd64 enl-windows-amd64.exe"
+          do
+            set -- $target
+            CGO_ENABLED=0 GOOS="$1" GOARCH="$2" \
+              go build -trimpath -ldflags="-s -w -X main.version=${VERSION}" \
+              -o "dist/$3" ./cmd/enl
+          done
+
+      - name: Generate release notes
+        uses: orhun/git-cliff-action@v4.8.0
+        with:
+          args: --current --strip header --skip-commit ${{ github.sha }}
+        env:
+          OUTPUT: release/notes.md
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$RELEASE_TAG" dist/* \
+            --title "ECHONET CLI $RELEASE_TAG" \
+            --notes-file release/notes.md
