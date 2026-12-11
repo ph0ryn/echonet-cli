@@ -14,24 +14,32 @@
         "aarch64-darwin"
       ];
       forAllSystems = nixpkgs.lib.genAttrs systems;
+      mkEnl =
+        pkgs:
+        pkgs.buildGoModule {
+          pname = "enl";
+          version = "0.1.0";
+          src = ./.;
+          subPackages = [ "cmd/enl" ];
+          vendorHash = "sha256-u4UXgh88G56H167Qs/aujN99nOCHF6nn3hV31Dp8BKY=";
+          env.CGO_ENABLED = 0;
+          ldflags = [
+            "-s"
+            "-w"
+          ];
+          meta.mainProgram = "enl";
+        };
     in
     {
+      overlays.default = final: _prev: {
+        enl = mkEnl final;
+      };
+
       packages = forAllSystems (
         system:
         let
           pkgs = import nixpkgs { inherit system; };
-          enl = pkgs.buildGoModule {
-            pname = "enl";
-            version = "0.1.0";
-            src = ./.;
-            subPackages = [ "cmd/enl" ];
-            vendorHash = "sha256-u4UXgh88G56H167Qs/aujN99nOCHF6nn3hV31Dp8BKY=";
-            env.CGO_ENABLED = 0;
-            ldflags = [
-              "-s"
-              "-w"
-            ];
-          };
+          enl = mkEnl pkgs;
         in
         {
           inherit enl;

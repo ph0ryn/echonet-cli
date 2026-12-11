@@ -18,6 +18,22 @@ CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o enl ./cmd/enl
 ```bash
 nix build
 ./result/bin/enl --version
+nix profile install github:ph0ryn/echonet-cli
+```
+
+overlay 経由でも install できる（nix-darwin / home-manager の
+`nixpkgs.overlays` にこの flake の `overlays.default` を載せ、素の
+`pkgs.enl` として使う）。
+
+```nix
+# inputs
+echonet-cli.url = "github:ph0ryn/echonet-cli";
+
+# module
+nixpkgs.overlays = [ echonet-cli.overlays.default ];
+
+# home.packages など
+home.packages = [ pkgs.enl ];
 ```
 
 ## Usage
