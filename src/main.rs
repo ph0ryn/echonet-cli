@@ -28,8 +28,9 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Command {
-    /// Multicast discovery (+ optional CIDR sweep); 0 hits is exit 0 with an
-    /// empty array, not a failure.
+    /// Multicast discovery (+ optional CIDR sweep).
+    ///
+    /// Zero hits is not a failure: exits 0 with an empty array.
     Discover {
         /// Also sweep this CIDR range (e.g. 192.168.1.0/24; /20 or longer
         /// prefixes only)
@@ -658,6 +659,34 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn discover_summary_is_short_detail_stays_in_long_help() {
+        // The one-line summary appears in the top-level command list, so
+        // it stays a plain description; the zero-hits contract detail
+        // belongs to `discover --help` only.
+        use clap::CommandFactory as _;
+
+        let top = Cli::command().render_help().to_string();
+        assert!(
+            !top.contains("Zero hits"),
+            "top-level summary leaked discover detail:\n{top}"
+        );
+
+        let mut cmd = Cli::command();
+        let sub = cmd
+            .find_subcommand_mut("discover")
+            .expect("discover exists");
+        let long = sub.render_long_help().to_string();
+        assert!(
+            long.contains("Multicast discovery (+ optional CIDR sweep)."),
+            "discover long help should lead with the summary:\n{long}"
+        );
+        assert!(
+            long.contains("Zero hits"),
+            "discover long help should keep the zero-hits detail:\n{long}"
+        );
     }
 
     #[test]
