@@ -25,8 +25,7 @@
             version = "0.1.0";
             src = ./.;
             subPackages = [ "cmd/enl" ];
-            # Replace with the hash reported by `nix build` after updating go.mod/go.sum.
-            vendorHash = pkgs.lib.fakeHash;
+            vendorHash = "sha256-u4UXgh88G56H167Qs/aujN99nOCHF6nn3hV31Dp8BKY=";
             env.CGO_ENABLED = 0;
             ldflags = [
               "-s"

@@ -1,6 +1,6 @@
 module github.com/ph0ryn/echonet-cli
 
-go 1.27.5
+go 1.27.4
 
 require (
 	github.com/invopop/jsonschema v0.14.0
