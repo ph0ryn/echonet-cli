@@ -1,0 +1,27 @@
+[package]
+name = "echonet-cli"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+description = "Stateless one-shot CLI for ECHONET Lite devices (enl)"
+license = "MIT"
+publish = false
+
+[[bin]]
+name = "enl"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+schemars = { version = "1", features = ["derive"] }
+socket2 = { version = "0.6", features = ["all"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[profile.release]
+lto = true

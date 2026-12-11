@@ -7,6 +7,7 @@
 
 ```text
 src/
+  lib.rs         ライブラリルート（binary crateのdead_code警告回避と公開APIの単一入口）
   main.rs        clap / tracing / stdout・stderr / exit code
   codec.rs       依存ゼロのフレーム parse・build（ロスレス）
   spec.rs        PropSpec 辞書（decode / encode / 値域 / 名前解決）
