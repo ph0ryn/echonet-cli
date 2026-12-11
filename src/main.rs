@@ -31,6 +31,8 @@ enum Command {
     /// Multicast discovery (+ optional CIDR sweep); 0 hits is exit 0 with an
     /// empty array, not a failure.
     Discover {
+        /// Also sweep this CIDR range (e.g. 192.168.1.0/24; /20 or longer
+        /// prefixes only)
         #[arg(long)]
         cidr: Option<String>,
         #[command(flatten)]
@@ -38,18 +40,29 @@ enum Command {
     },
     /// Read one or more properties (one frame).
     Get {
+        /// Device IPv4 address
         ip: Ipv4Addr,
+        /// Target object: class + instance as 6 hex digits (e.g. 013001;
+        /// see `discover` output)
         eoj: String,
+        /// Property code(s), 2 hex digits each (e.g. 80)
         epc: Vec<String>,
         #[command(flatten)]
         common: CommonArgs,
     },
     /// Write properties from key=value pairs (one frame, one RTT).
     Set {
+        /// Device IPv4 address
         ip: Ipv4Addr,
+        /// Target object: class + instance as 6 hex digits (e.g. 013001;
+        /// see `discover` output)
         eoj: String,
+        /// Assignments as EPC=value: dictionary names/numbers for known
+        /// EPCs (80=on), or raw hex with a 0x prefix (80=0x30)
         #[arg(value_name = "KEY=VALUE")]
         assignments: Vec<String>,
+        /// Send once without waiting for a response (SetI); exit 0 only
+        /// means sent
         #[arg(long)]
         nowait: bool,
         #[command(flatten)]
@@ -57,17 +70,27 @@ enum Command {
     },
     /// Show the set/get/announce property maps with dictionary metadata.
     Describe {
+        /// Device IPv4 address
         ip: Ipv4Addr,
+        /// Target object: class + instance as 6 hex digits (e.g. 013001;
+        /// see `discover` output)
         eoj: String,
         #[command(flatten)]
         common: CommonArgs,
     },
     /// Send a raw frame (arbitrary ESV/EPC/EDT) and print the raw response.
     Raw {
+        /// Device IPv4 address
         ip: Ipv4Addr,
+        /// Target object: class + instance as 6 hex digits (e.g. 013001;
+        /// see `discover` output)
         eoj: String,
+        /// Service code: 2 hex digits or a name (e.g. 62/Get, 61/SetC)
         esv: String,
+        /// Properties as EPC or EPC=EDT hex (e.g. 80, 81=30ff); may be
+        /// omitted
         props: Vec<String>,
+        /// Send only; exit without waiting for a response
         #[arg(long)]
         nowait: bool,
         #[command(flatten)]
@@ -79,15 +102,21 @@ enum Command {
         common: CommonArgs,
     },
     /// Print the JSON Schema for a command output (or the target list).
-    Schema { command: Option<String> },
+    Schema {
+        /// Schema target name (omit to list targets)
+        command: Option<String>,
+    },
 }
 
 // `--timeout-ms` bounds both the one-shot lock wait and the response
 // collection window (docs/spec.md); `-i` picks the multicast send interface.
 #[derive(Debug, Args)]
 struct CommonArgs {
+    /// One-shot response wait in milliseconds; also bounds the lock wait
+    /// (ignored by listen)
     #[arg(long, default_value_t = 2000)]
     timeout_ms: u64,
+    /// Local IPv4 address to send multicast from (multihomed hosts)
     #[arg(short = 'i', long = "interface")]
     interface: Option<Ipv4Addr>,
 }
@@ -598,6 +627,37 @@ mod tests {
             !help.contains("Exit codes:"),
             "exit-code table belongs in docs/spec.md / README, not --help:\n{help}"
         );
+    }
+
+    #[test]
+    fn subcommand_help_describes_arguments_and_options() {
+        // A recipient handed the bare binary (no README/spec) must be
+        // able to learn every argument's format and every option's
+        // effect from `--help` alone, so each subcommand help carries
+        // at least one format/effect phrase per argument kind.
+        use clap::CommandFactory as _;
+
+        let cases: [(&str, &[&str]); 6] = [
+            ("discover", &["/20", "CIDR"]),
+            ("get", &["6 hex digits", "2 hex digits"]),
+            ("set", &["6 hex digits", "KEY=VALUE", "0x"]),
+            ("describe", &["6 hex digits"]),
+            ("raw", &["6 hex digits", "hex digits or a name", "EPC=EDT"]),
+            ("listen", &["ignored by listen"]),
+        ];
+        let mut cmd = Cli::command();
+        for (name, phrases) in cases {
+            let sub = cmd
+                .find_subcommand_mut(name)
+                .unwrap_or_else(|| panic!("subcommand {name} should exist"));
+            let rendered = sub.render_help().to_string();
+            for phrase in phrases {
+                assert!(
+                    rendered.contains(phrase),
+                    "{name} --help should mention {phrase:?}:\n{rendered}"
+                );
+            }
+        }
     }
 
     #[test]
