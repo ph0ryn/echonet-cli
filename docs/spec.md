@@ -14,13 +14,14 @@
 - stdout: 成功時に 1 コマンドにつき 1 JSON のみ。ログ等を混ぜない。
   唯一の例外は `listen` で、1 通知 = 1 行の NDJSON を行ごとに flush する。
 
-- stderr: tracing のログ（RUST_LOG で制御）と、失敗時に 1 行のエラー JSON
+- stderr: `log/slog` のログ（`ENL_LOG` で制御、既定 `warn`）と、失敗時に 1 行のエラー JSON
   （`{"error": {"kind", "detail", "context"?}}`）。
 
 - SNA（機器リジェクト）は stdout に出さず exit 4 にする。不可応答は要求と同じ
-  EPC 列を 1 フレームで返し、受理した EPC は値を伴い、受理しなかった EPC は
-  PDC=0 で現れる。この EPC ごとの結果を stderr のエラー JSON の
-  `error.context` に載せる。
+  EPC 列を 1 フレームで返す。規格上、`Get_SNA` / `Inf_SNA` は受理した EPC が値あり
+  （PDC > 0）・拒否 EPC が PDC = 0、`SetC_SNA` / `SetI_SNA` は受理した EPC が PDC = 0・
+  拒否 EPC が要求値をそのまま返す（PDC > 0）。この EPC ごとの受理判定と生 EDT を
+  stderr のエラー JSON の `error.context` に載せる。
 
 - exit code:
 
@@ -28,7 +29,7 @@
   | --- | --- |
   | 0 | 成功 |
   | 1 | usage・parse（enl 側で検出した入力不正） |
-  | 2 | 引数エラー（clap） |
+  | 2 | 引数エラー（CLI パーサ） |
   | 3 | timeout（応答収集ウィンドウ内に応答なし） |
   | 4 | device_rejected（SNA = 機器リジェクト） |
   | 5 | network・bind・lock |
@@ -37,17 +38,16 @@
 
 ## サブコマンド
 
-- `discover`: 224.0.23.0 への multicast でノードを列挙し、`--cidr` 指定時は
+- `discover`: 224.0.23.0 への multicast `Get(0xD6)` でノードを列挙し、`--cidr` 指定時は
   CIDR sweep（遅延列挙）を併用する。プリフィックス長 /20 未満の指定は
   exit 1 で拒否し、上書き手段は持たない。応答 0 件は失敗でなく exit 0 + 空配列。
-- `get <ip> <eoj> <epc…>`: プロパティ参照。複数 EPC を 1 フレームに載せる。
-- `set <ip> <eoj> <key=value…>`: 設定。複数プロパティを 1 フレーム（OPC > 1）で
-  1 RTT にまとめる。`--nowait` は SetI（応答不要）で送り、exit 0 は
-  送信成功のみを意味する。
+- `get <ip> <eoj> <epc…>`: プロパティ参照（1 個以上の EPC 必須）。複数 EPC を 1 フレームに載せる。
+- `set <ip> <eoj> <key=value…>`: 設定（1 個以上の指定必須）。複数プロパティを 1 フレーム（OPC > 1）で
+  1 RTT にまとめる。`--nowait` は SetI（応答不要）で送り、exit 0 は送信成功のみを意味する。
 - `describe <ip> <eoj>`: Set / Get / 状変通知の 3 種プロパティマップ
   （EPC 0x9D / 0x9E / 0x9F）を取得する。プロパティマップの EDT は
   件数 15 以下と 16 件以上（16 バイトビットマップ）の 2 形式があり、両方を解釈する。
-  各 EPC には、辞書が知っている分だけ name・型・許容値（enum 候補・min–max）を
+  各 EPC には、対象 EOJ クラスの辞書が知っている分だけ name・型・許容値（enum 候補・min–max）を
   併記する。
 - `raw <ip> <eoj> <esv> [props…]`: 任意 ESV / EPC / EDT の生送受信。
   応答を生 hex で返し、SNA もエラーにしない。応答なしは timeout。
@@ -64,9 +64,9 @@
   EOJ・EPC を名前で指定することはできない。
 - `set` のキーは EPC の 2 桁 hex。値は次の優先で解釈する:
   1. `0x` プレフィックス → 常に生 hex（既知 EPC の辞書定義より優先）
-  2. 既知 EPC → 辞書定義に従う（enum 名 `on` / `off` や 10 進数）
-  3. 未知 EPC → 生 hex（`80=30` の直打ち）
-  いずれにも当てはまらない値は exit 1（parse）。
+  2. 既知 EPC（対象 EOJ クラスまたはスーパークラス）→ 辞書定義に従う（enum 名 `on` / `off` や 10 進数）
+  3. 未知 EPC（または Raw 型）→ 生 hex（`80=30` の直打ち）
+  いずれにも当てはまらない値、または空 EDT は exit 1（usage）。
 
 応答収集ウィンドウは `--timeout-ms`（既定 2000）で指定する。マルチキャスト送出
 インタフェースは `-i` で明示指定できる（マルチホーム環境向け）。送信元 EOJ（SEOJ）は
@@ -74,19 +74,19 @@
 
 ## 振る舞いの契約
 
-- ロスレス: 未知の EHD2 / ESV / EOJ / EPC で失敗しない。EDT は生 hex（edt_hex）として
+- ロスレス: 未知の EHD2 / ESV / EOJ / EPC で失敗しない。EDT は生 hex（`edt_hex`）として
   保持し、既知分だけ追加デコードする。
-- 空 EDT（SetRes の PDC=0 等）は value を出力しない。"unknown" の類は混ぜない。
+- 空 EDT（SetRes の PDC=0 等）は `value` を出力しない。`"unknown"` の類は混ぜない。
 - UDP 3610 の共存: 実機は応答を送信元ポートではなく 3610 固定へ返すため、
   - `listen` は 224.0.23.0:3610 に bind する。
-  - one-shot は 0.0.0.0:3610（SO_REUSEADDR）+ ファイルロックで直列化する。
+  - one-shot は 0.0.0.0:3610（`SO_REUSEADDR`）+ ファイルロックで直列化する。
     ロックが取れないときは `--timeout-ms` と同じ上限まで取得を再試行し、
     上限で断念したら exit 5 とする（並列呼び出しの尖頭を吸収するため）。
     `--nowait` はエフェメラルポートから送るためロック不要。
-  - ロックパスは Unix では /tmp 直下固定、Windows は既定 temp、
-    `ENL_LOCK_PATH` で上書きできる。環境変数 TMPDIR には従わない。
+  - ロックパスは Unix では `/tmp/enl.lock` 固定、Windows は既定 temp、
+    `ENL_LOCK_PATH` で上書きできる。環境変数 `TMPDIR` には従わない。
 - 応答の採用条件: 宛先 IP + EHD + TID の一致、かつ ESV が応答または SNA。
-  TID は時刻と PID を混ぜて生成する。`discover` だけは宛先 IP を条件に含めず、
+  TID は時刻・PID・カウンタを混ぜて生成する。`discover` だけは宛先 IP を条件に含めず、
   TID + EHD の一致で任意の送信元から応答を収集する。
 
 ## 対象外
@@ -101,7 +101,7 @@
 
 ## 対応環境
 
-- Linux（x86_64 / aarch64）: musl 完全静的バイナリ。機能面の基準環境。
-- macOS: listen の複数プロセス共存に SO_REUSEPORT を要する。
-- Windows: 224.0.23.0:3610 への bind ができないため、0.0.0.0 bind + join に
+- Linux（x86_64 / arm64）: `CGO_ENABLED=0` 完全静的バイナリ。機能面の基準環境。
+- macOS（arm64）: `SO_REUSEPORT` を併用して複数プロセスの 3610 共存に対応。
+- Windows（amd64）: 224.0.23.0:3610 への bind ができないため、`0.0.0.0` bind + join に
   フォールバックする。one-shot との同時実行は `--nowait` 併用が安全。
