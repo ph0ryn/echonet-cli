@@ -1,10 +1,6 @@
 # echonet-cli (enl)
 
-`enl` は ECHONET Lite 機器へ 1 コマンド = 1 UDP 送受信でアクセスし、結果を stdout に JSON で返すステートレス one-shot CLI である。
-
-## Requirements
-
-- ECHONET Lite 機器のある IPv4 LAN
+ECHONET Lite 機器へ 1 コマンド = 1 UDP 送受信でアクセスし、結果を stdout に JSON で返すステートレス one-shot CLI。
 
 ## Install
 
@@ -12,76 +8,81 @@
 
 ```bash
 nix build
+./result/bin/enl --version
 ```
 
-### cargo
+### Build from source
+
+Rust 1.89 以上が必要。
 
 ```bash
 cargo build --release
+./target/release/enl --version
 ```
-
-ビルドすると `enl` バイナリが得られる（cargo の場合は `target/release/enl`）。
 
 ## Usage
 
-`discover` で機器を列挙し、得られた IP アドレスとインスタンス（EOJ）を `describe` と `get` に渡す。
-
 ```bash
 enl discover
+```
+
+```json
+{"nodes":[{"ip":"192.168.1.10","instances":["013001"]}]}
+```
+
+得られた `ip` と `instances` を引数にして、情報を確認し、プロパティを取得・設定する。
+
+```bash
 enl describe 192.168.1.10 013001
 enl get 192.168.1.10 013001 80
+enl set 192.168.1.10 013001 80=off
 ```
 
-`<eoj>` はクラス + インスタンスの 6 桁 hex（例: `013001`）、`<epc>` は 2 桁 hex（例: `80`）で指定する。
-
-出力の形式例（抜粋。値は例示であり、実機で得た値ではない）:
+`get` の出力：
 
 ```json
-{"nodes": [{"ip": "192.168.1.10", "instances": ["013001"]}]}
+{"ip":"192.168.1.10","eoj":"013001","esv":"72","properties":[{"epc":"80","edt_hex":"30","value":"on"}]}
 ```
 
-```json
-{"ip": "192.168.1.10", "eoj": "013001", "esv": "72", "properties": [{"epc": "80", "edt_hex": "30", "value": "on"}]}
-```
-
-成功時は stdout に 1 コマンド = 1 JSON のみを出す（`listen` の場合は 1 通知 = 1 行の NDJSON）。
+EOJ はクラス＋インスタンスの 6 桁 hex、EPC は 2 桁 hex で指定する。`set` の値は辞書定義に従って解釈され、`80=off` のような enum 名や数値のほか、`0x` 接頭辞で生 hex を直接指定できる。
 
 ## Commands
 
-| Command | Role |
+| コマンド | できること |
 | --- | --- |
-| `discover` | マルチキャストでノードを列挙する |
-| `get` | プロパティを取得する |
-| `set` | プロパティを設定する（`key=value` 形式で複数指定できる） |
-| `describe` | プロパティマップと、辞書が知っている分のメタ情報を取得する |
-| `raw` | 任意の ESV / EPC / EDT を生 hex で送受信する |
-| `listen` | 通知を待受する（唯一の継続実行コマンド） |
-| `schema` | 出力の JSON Schema を出す |
+| `discover` | マルチキャストでノードを列挙する。`--cidr` 指定時は CIDR sweep を併用する |
+| `get` | プロパティを取得する。複数の EPC を 1 フレームに載せられる |
+| `set` | プロパティを設定する。複数の `key=value` を 1 フレームにまとめる |
+| `describe` | プロパティマップを取得し、辞書にある EPC には名前・型・許容値を併記する |
+| `raw` | 任意の ESV / EPC / EDT を生 hex で送受信する。応答も生 hex で返す |
+| `listen` | 通知を待受する。唯一の継続実行コマンド |
+| `schema` | 出力 JSON の JSON Schema を表示する。`enl schema get` のように対象を指定できる |
 
-詳細な引数とオプションは各サブコマンドの `--help` を参照する。
+各コマンドのオプションは `enl <コマンド> --help` で確認できる。
 
 ## Configuration
 
-設定ファイルはない。環境変数は次の 2 つだけを使う。
+設定ファイルはない。使う環境変数は次の 2 つ。
 
-| Env var | Purpose |
+| 環境変数 | 用途 |
 | --- | --- |
-| `RUST_LOG` | stderr に出す tracing ログを制御する |
-| `ENL_LOCK_PATH` | ロックファイルのパスを上書きする（既定は Unix で `/tmp` 直下固定、Windows で既定 temp。`TMPDIR` には従わない） |
+| `RUST_LOG` | stderr のログレベルを制御する（既定は `warn`） |
+| `ENL_LOCK_PATH` | ロックファイルのパスを上書きする |
 
 ## Troubleshooting
 
-| Exit code | Meaning |
+| exit code | 意味 |
 | --- | --- |
 | 0 | 成功 |
-| 1 | usage・parse（入力不正） |
-| 2 | 引数エラー（clap） |
-| 3 | timeout（応答収集ウィンドウ内に応答なし） |
-| 4 | device_rejected（SNA。EPC ごとの結果は stderr のエラー JSON の `error.context` に載る） |
-| 5 | network・bind・lock |
+| 1 | 入力不正（パースエラー） |
+| 2 | 引数エラー |
+| 3 | タイムアウト（応答なし） |
+| 4 | 機器に拒否された（SNA） |
+| 5 | ネットワーク・bind・ロックの失敗 |
 
-- timeout（exit 3）: 機器と同一 LAN に接続しているか、IP アドレスと EOJ が正しいかを確認する。応答収集ウィンドウは `--timeout-ms` で調整できる（既定 2000ms）。
-- lock 競合（exit 5）: 別の `enl` が実行中なら終了を待ってから再実行する。ロックの取得は `--timeout-ms` と同じ上限まで再試行され、上限で断念すると exit 5 になる。
+- タイムアウト（exit 3）: 機器と同じ LAN に接続しているか、IP アドレスと EOJ が正しいかを確認する。応答を待つ時間は `--timeout-ms` で調整できる（既定 2000ms）。
+- ロック競合（exit 5）: 別の `enl` が実行中なら、終了を待ってから再実行する。
+- SNA（exit 4）: どの EPC が受理されなかったかは、stderr のエラー JSON の `error.context` に載る。
 
 ## Documentation
 
@@ -92,12 +93,11 @@ enl get 192.168.1.10 013001 80
 
 ## Development
 
+`nix flake check` で fmt / clippy / test を実行する。
+
 ```bash
 nix develop
 nix flake check
-cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test
 ```
 
 ## License
