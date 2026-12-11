@@ -97,7 +97,11 @@ enum Command {
         #[command(flatten)]
         common: CommonArgs,
     },
-    /// Continuous notification listener; the only long-running subcommand.
+    /// Continuous notification listener.
+    ///
+    /// The only long-running subcommand: prints one NDJSON line per
+    /// notification until interrupted (SIGINT/SIGTERM). The
+    /// --timeout-ms option is not used.
     Listen {
         #[command(flatten)]
         common: CommonArgs,
@@ -114,7 +118,6 @@ enum Command {
 #[derive(Debug, Args)]
 struct CommonArgs {
     /// One-shot response wait in milliseconds; also bounds the lock wait
-    /// (ignored by listen)
     #[arg(long, default_value_t = 2000)]
     timeout_ms: u64,
     /// Local IPv4 address to send multicast from (multihomed hosts)
@@ -628,6 +631,10 @@ mod tests {
             !help.contains("Exit codes:"),
             "exit-code table belongs in docs/spec.md / README, not --help:\n{help}"
         );
+        assert!(
+            !help.contains("SIGINT"),
+            "listen detail belongs in listen --help, not the summary list:\n{help}"
+        );
     }
 
     #[test]
@@ -644,14 +651,14 @@ mod tests {
             ("set", &["6 hex digits", "KEY=VALUE", "0x"]),
             ("describe", &["6 hex digits"]),
             ("raw", &["6 hex digits", "hex digits or a name", "EPC=EDT"]),
-            ("listen", &["ignored by listen"]),
+            ("listen", &["SIGINT", "not used"]),
         ];
         let mut cmd = Cli::command();
         for (name, phrases) in cases {
             let sub = cmd
                 .find_subcommand_mut(name)
                 .unwrap_or_else(|| panic!("subcommand {name} should exist"));
-            let rendered = sub.render_help().to_string();
+            let rendered = sub.render_long_help().to_string();
             for phrase in phrases {
                 assert!(
                     rendered.contains(phrase),
