@@ -23,7 +23,8 @@
 - `internal/output`: `enl schema` の全 8 対象が出力型から生成され、draft 2020-12 であること。
 - `internal/commands`: `MockTransport` 経由で timeout・SNA（`Get_SNA` と `SetC_SNA` で
   反転する `accepted` 判定を含む）・TID 混線・`INFC`→`INFC_Res` 応答・`discover` の
-  0 件（exit 0 + 空配列）と `/20` ガード・`set` 値の解釈優先を網羅する。実ポート 3610 は使わない。
+  0 件（exit 0 + 空配列）と `/20` ガード・CIDR sweep の到達不能ホストのスキップと
+  全ホスト不達時の exit 5・`set` 値の解釈優先を網羅する。実ポート 3610 は使わない。
 - `internal/transport`: ロック競合時の再試行と断念（exit 5）をテスト用一時ファイルで検証する。
 - `cmd/enl`: 引数エラー時の exit 2 + stderr 1 行 JSON、`--help` の exit 0。
 

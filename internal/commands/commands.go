@@ -451,10 +451,27 @@ func Discover(t transport.UDPTransport, cidrStr string, opts CommonOpts) (*outpu
 		return nil, err
 	}
 	if hasCIDR {
+		reached := 0
+		var firstErr error
 		if err := lazyHostSweep(sweep, func(host netip.Addr) error {
-			return t.SendTo(host, transport.EchonetPort, wire)
+			// A host without a live neighbor entry fails here (macOS returns
+			// EHOSTUNREACH / EHOSTDOWN for a failed ARP lookup). Sweeping a real
+			// subnet always meets such hosts, so one failing host must not abort
+			// the sweep and discard responses already collected. A sweep that
+			// reaches nobody is still an error (broken route or socket).
+			if sendErr := t.SendTo(host, transport.EchonetPort, wire); sendErr != nil {
+				if firstErr == nil {
+					firstErr = sendErr
+				}
+				return nil
+			}
+			reached++
+			return nil
 		}); err != nil {
 			return nil, err
+		}
+		if reached == 0 && firstErr != nil {
+			return nil, apperr.Network(fmt.Sprintf("CIDR sweep %s reached no host: %v", cidrStr, firstErr))
 		}
 	}
 

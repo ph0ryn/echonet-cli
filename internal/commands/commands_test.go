@@ -171,6 +171,81 @@ func TestDiscoverZeroHitsAndCIDRGuard(t *testing.T) {
 	}
 }
 
+// sweepTransport simulates per-host send failures during a CIDR sweep.
+// macOS answers sendto with EHOSTUNREACH / EHOSTDOWN when the neighbor entry
+// for a host is in the failed state, which happens for hosts that do not exist.
+type sweepTransport struct {
+	*transport.MockTransport
+	sendErr func(dest netip.Addr) error
+	respond func(req codec.Frame, dest netip.Addr)
+}
+
+func (s *sweepTransport) SendTo(dest netip.Addr, port uint16, data []byte) error {
+	if s.sendErr != nil {
+		if err := s.sendErr(dest); err != nil {
+			return err
+		}
+	}
+	if err := s.MockTransport.SendTo(dest, port, data); err != nil {
+		return err
+	}
+	if s.respond != nil {
+		if f, err := codec.Parse(data); err == nil {
+			s.respond(f, dest)
+		}
+	}
+	return nil
+}
+
+func TestDiscoverCIDRSweepToleratesUnreachableHosts(t *testing.T) {
+	devIP := netip.MustParseAddr("192.168.1.2")
+	mock := transport.NewMock()
+	tr := &sweepTransport{
+		MockTransport: mock,
+		sendErr: func(dest netip.Addr) error {
+			if dest == transport.MulticastAddr || dest == devIP {
+				return nil
+			}
+			return errors.New("write udp4: sendto: no route to host")
+		},
+		respond: func(req codec.Frame, dest netip.Addr) {
+			if dest != devIP {
+				return
+			}
+			mock.QueueFrame(devIP, codec.StandardFrame(req.TID, codec.NodeProfileEOJ, codec.ControllerEOJ, codec.ESVGetRes, []codec.Property{
+				{EPC: 0xD6, EDT: []byte{0x01, 0x01, 0x30, 0x01}},
+			}))
+		},
+	}
+
+	out, err := Discover(tr, "192.168.1.0/29", DefaultOpts())
+	if err != nil {
+		t.Fatalf("Discover must skip unreachable sweep hosts, got %v", err)
+	}
+	if len(out.Nodes) != 1 || out.Nodes[0].IP != "192.168.1.2" || len(out.Nodes[0].Instances) != 1 || out.Nodes[0].Instances[0] != "013001" {
+		t.Fatalf("unexpected DiscoverOutput: %+v", out)
+	}
+}
+
+func TestDiscoverCIDRSweepFailsWhenNoHostReachable(t *testing.T) {
+	mock := transport.NewMock()
+	tr := &sweepTransport{
+		MockTransport: mock,
+		sendErr: func(dest netip.Addr) error {
+			if dest == transport.MulticastAddr {
+				return nil
+			}
+			return errors.New("write udp4: sendto: no route to host")
+		},
+	}
+
+	_, err := Discover(tr, "192.168.1.0/30", DefaultOpts())
+	var appErr *apperr.AppError
+	if !errors.As(err, &appErr) || appErr.ExitCode() != 5 {
+		t.Fatalf("expected network error (exit 5) when no sweep host is reachable, got %v", err)
+	}
+}
+
 func TestDescribeWithMetadata(t *testing.T) {
 	ip := netip.MustParseAddr("192.168.1.10")
 	eoj := codec.EOJ{0x01, 0x30, 0x01}
