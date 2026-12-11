@@ -17,9 +17,8 @@ use echonet_cli::error::{AppError, AppResult, ErrKind};
 use echonet_cli::transport::{RealSocket, UdpTransport};
 use echonet_cli::{codec, commands, output};
 
-/// Exit-code conversion lives in `error.rs` alone; this binary follows
-/// docs/spec.md: 0 success, 1 usage, 2 clap argument error, 3 timeout,
-/// 4 device_rejected (SNA), 5 network / bind / lock.
+/// Stateless one-shot CLI for ECHONET Lite devices over UDP: one JSON
+/// object on stdout per command.
 #[derive(Debug, Parser)]
 #[command(name = "enl", version)]
 struct Cli {
@@ -30,7 +29,7 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Multicast discovery (+ optional CIDR sweep); 0 hits is exit 0 with an
-    /// empty array, not a failure (docs/spec.md).
+    /// empty array, not a failure.
     Discover {
         #[arg(long)]
         cidr: Option<String>,
@@ -74,8 +73,7 @@ enum Command {
         #[command(flatten)]
         common: CommonArgs,
     },
-    /// Continuous notification listener; the only long-running subcommand
-    /// (docs/spec.md).
+    /// Continuous notification listener; the only long-running subcommand.
     Listen {
         #[command(flatten)]
         common: CommonArgs,
@@ -581,6 +579,25 @@ mod tests {
         // (docs/spec.md exit-code table).
         assert!(Cli::try_parse_from(["enl", "get", "999.0.0.1", "013001", "80"]).is_err());
         assert!(Cli::try_parse_from(["enl", "listen", "-i", "999.0.0.1"]).is_err());
+    }
+
+    #[test]
+    fn help_text_hides_internal_references() {
+        // The doc comments on `Cli` / its variants double as clap help
+        // text, so development-only notes (source file names, in-repo doc
+        // paths) must not leak into what `--help` prints to users.
+        use clap::CommandFactory as _;
+
+        let help = Cli::command().render_help().to_string();
+        assert!(!help.contains("error.rs"), "help leaked error.rs:\n{help}");
+        assert!(
+            !help.contains("docs/spec.md"),
+            "help leaked docs/spec.md:\n{help}"
+        );
+        assert!(
+            !help.contains("Exit codes:"),
+            "exit-code table belongs in docs/spec.md / README, not --help:\n{help}"
+        );
     }
 
     #[test]
