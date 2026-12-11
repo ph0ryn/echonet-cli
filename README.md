@@ -99,6 +99,9 @@ EOJ はクラス＋インスタンスの 6 桁 hex、EPC は 2 桁 hex で指定
 - タイムアウト（exit 3）: 機器と同じ LAN に接続しているか、IP アドレスと EOJ が正しいかを確認する。応答を待つ時間は `--timeout-ms` で調整できる（既定 2000ms）。
 - ロック競合（exit 5）: 別の `enl` が実行中なら、終了を待ってから再実行する。
 - SNA（exit 4）: どの EPC が受理・拒否されたかは、stderr のエラー JSON の `error.context` に載る。
+- `discover` が 0 件（exit 0 + `{"nodes":[]}`）: 機器がマルチキャスト `Get(0xD6)` に応答しない環境では、
+  自ホストのサブネットを `--cidr` で渡して sweep を併用する（例: `enl discover --cidr 192.168.0.0/24`）。
+  自ホストのプレフィックスは `ifconfig` / `ip addr` で確認でき、`/20` より広い範囲は指定できない。
 
 ## Documentation
 

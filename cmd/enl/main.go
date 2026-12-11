@@ -162,8 +162,11 @@ func newDiscoverCmd(stdout io.Writer) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "discover",
 		Short: "Multicast discovery (+ optional CIDR sweep)",
-		Long:  "Multicast discovery (+ optional CIDR sweep).\n\nZero hits is not a failure: exits 0 with an empty nodes array.",
-		Args:  cobra.NoArgs,
+		Long: "Multicast discovery (+ optional CIDR sweep).\n\n" +
+			"Zero hits is not a failure: exits 0 with an empty nodes array.\n" +
+			"Some devices ignore multicast Get(0xD6); when nothing answers, pass\n" +
+			"--cidr with your local prefix (e.g. --cidr 192.168.0.0/24) to sweep the subnet.",
+		Args: cobra.NoArgs,
 		RunE: func(_ *cobra.Command, _ []string) error {
 			opts, err := common.opts()
 			if err != nil {
