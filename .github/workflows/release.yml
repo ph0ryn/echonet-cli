@@ -25,10 +25,10 @@ jobs:
           VERSION="${GITHUB_REF_NAME#v}"
           mkdir -p dist
           for target in \
-            "linux amd64 enl-linux-amd64" \
-            "linux arm64 enl-linux-arm64" \
-            "darwin arm64 enl-darwin-arm64" \
-            "windows amd64 enl-windows-amd64.exe"
+            "linux amd64 enl-v${VERSION}-linux-amd64" \
+            "linux arm64 enl-v${VERSION}-linux-arm64" \
+            "darwin arm64 enl-v${VERSION}-darwin-arm64" \
+            "windows amd64 enl-v${VERSION}-windows-amd64.exe"
           do
             set -- $target
             CGO_ENABLED=0 GOOS="$1" GOARCH="$2" \
