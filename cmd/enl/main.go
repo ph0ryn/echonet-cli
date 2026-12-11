@@ -23,7 +23,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-var version = "0.1.0"
+var version = "0.1.1"
 
 const fallbackErrorJSON = `{"error":{"kind":"network","detail":"failed to serialize error"}}`
 

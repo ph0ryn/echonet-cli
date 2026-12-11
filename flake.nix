@@ -18,7 +18,7 @@
         pkgs:
         pkgs.buildGoModule {
           pname = "enl";
-          version = "0.1.0";
+          version = "0.1.1";
           src = ./.;
           subPackages = [ "cmd/enl" ];
           vendorHash = "sha256-u4UXgh88G56H167Qs/aujN99nOCHF6nn3hV31Dp8BKY=";
