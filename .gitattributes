@@ -1,0 +1,3 @@
+# Keep LF everywhere (incl. Windows checkouts with core.autocrlf=true),
+# otherwise CRLF conversion makes every file look unformatted to gofmt.
+* text=auto eol=lf
